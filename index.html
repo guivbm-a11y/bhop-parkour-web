@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Bhop Parkour</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #101622; color: #fff;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      /* The game fills the window. */
+      #unity-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; background: #CFE3F5; }
+      #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 20px; background: #101622; transition: opacity 0.4s; }
+      #loading.done { opacity: 0; pointer-events: none; }
+      #loading h1 { margin: 0; font-size: clamp(28px, 6vw, 52px); font-weight: 700; letter-spacing: 0.02em; }
+      #loading p { margin: 0; opacity: 0.75; font-size: 16px; }
+      #bar { width: min(420px, 70vw); height: 8px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, 0.14); }
+      #fill { width: 0; height: 100%; background: #F037A5; transition: width 0.15s; }
+      /* In a corner: the middle of the bottom edge is the game's speedometer. */
+      #notice { position: fixed; left: 24px; bottom: 24px; max-width: min(420px, 80vw); padding: 10px 16px;
+        border-radius: 8px; background: rgba(16, 22, 34, 0.88); font-size: 15px; display: none; }
+      #notice.error { background: #A8382F; }
+    </style>
+  </head>
+  <body>
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="loading">
+      <h1>Bhop Parkour</h1>
+      <div id="bar"><div id="fill"></div></div>
+      <p id="status">Carregando…</p>
+    </div>
+    <div id="notice"></div>
+
+    <script src="Build/Web.loader.js"></script>
+    <script>
+      const canvas = document.querySelector("#unity-canvas");
+      const loading = document.querySelector("#loading");
+      const notice = document.querySelector("#notice");
+
+      // A message over the game: an error stays, anything else leaves after a few seconds.
+      function showNotice(message, type) {
+        notice.textContent = message;
+        notice.className = type === "error" ? "error" : "";
+        notice.style.display = "block";
+        if (type !== "error") setTimeout(() => { notice.style.display = "none"; }, 6000);
+      }
+
+      // The mouse is captured here, inside the click itself: that is when a browser grants it.
+      // The game asks too, but a frame later, and after one refusal it does not ask again.
+      // The game says when it wants the mouse (window.bhopPointerWanted): in a run yes, in a menu no.
+      const mouseRefused = "O navegador não capturou o mouse. Clique na tela de novo.";
+      canvas.addEventListener("mousedown", (event) => {
+        if (event.button !== 0 || !window.unityInstance || !window.bhopPointerWanted) return;
+        if (document.pointerLockElement === canvas) return;
+        const asked = canvas.requestPointerLock();
+        if (asked && asked.catch) asked.catch(() => showNotice(mouseRefused));
+      });
+      document.addEventListener("pointerlockerror", () => showNotice(mouseRefused));
+
+      // Drawing every pixel of a high-density screen costs more than it shows: cap it.
+      // In the address, ?leve is the light mode for a slow machine (the game lowers its quality too),
+      // and ?dpr=2 forces a resolution, here the full one.
+      const address = new URLSearchParams(location.search);
+      const light = address.has("leve") && !["0", "false"].includes(address.get("leve").toLowerCase());
+      const asked = parseFloat(address.get("dpr"));
+      const pixelRatio = asked > 0 ? Math.min(asked, 3) : light ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+
+      createUnityInstance(canvas, {
+        arguments: [],
+        dataUrl: "Build/Web.data.unityweb",
+        frameworkUrl: "Build/Web.framework.js.unityweb",
+        codeUrl: "Build/Web.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "DefaultCompany",
+        productName: "Bhop Parkour",
+        productVersion: "0.1.0",
+        devicePixelRatio: pixelRatio,
+        showBanner: showNotice,
+        // A browser may refuse to capture the mouse: a click right after Esc, a window that is not in front.
+        // Unity's loader would stop the page with an alert, as if the game had broken. It has not:
+        // the game goes on and the next click asks again. Anything else is still reported.
+        errorHandler: (message) => {
+          if (!/pointer ?lock|exited the lock|already locked/i.test(String(message))) return false;
+          showNotice(mouseRefused);
+          return true;
+        },
+      }, (progress) => {
+        document.querySelector("#fill").style.width = Math.round(progress * 100) + "%";
+        if (progress >= 0.9) document.querySelector("#status").textContent = "Preparando a cidade…";
+      }).then((instance) => {
+        window.unityInstance = instance;
+        loading.classList.add("done");
+        canvas.focus();
+        if (!window.matchMedia("(pointer: fine)").matches) showNotice("Este jogo é jogado com o mouse.");
+      }).catch((message) => {
+        document.querySelector("#status").textContent = "Não foi possível carregar o jogo.";
+        showNotice(String(message), "error");
+      });
+    </script>
+  </body>
+</html>
